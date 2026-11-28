@@ -44,9 +44,9 @@ TIMEOUT = int(os.environ.get("DELEGATE_TIMEOUT", "120"))    # per-call timeout (
 NO_LOG = os.environ.get("DELEGATE_NO_LOG") == "1"
 LOG_PATH = os.path.expanduser(os.environ.get("DELEGATE_LOG", "~/.cheaplane/usage.jsonl"))
 
-# Public list prices per 1M tokens (mid-2026) — used ONLY for the savings estimate.
-PREMIUM_IN, PREMIUM_OUT = 5.00, 25.00   # Claude Opus API, for reference
-CHEAP_IN, CHEAP_OUT = 0.14, 0.28        # DeepSeek-class
+# Public list prices per 1M tokens (November 2026) — used ONLY for the savings estimate.
+PREMIUM_IN, PREMIUM_OUT = 4.00, 20.00   # Claude Opus 5.5 API, for reference
+CHEAP_IN, CHEAP_OUT = 0.30, 1.20        # DeepSeek V4 Flash, peak rate (conservative)
 
 # Friendly aliases -> the model_name your proxy exposes for each cheap model.
 # Defaults are the alias names themselves; remap without touching code via the

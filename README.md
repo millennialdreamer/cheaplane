@@ -39,7 +39,7 @@ interface User {
 }
 ```
 
-<sub>↑ a real call's output — not a mockup, and no model picked by hand. That token cost **~90× less** than your premium model, and your subscription quota never moved.</sub>
+<sub>↑ a real call's output — not a mockup, and no model picked by hand. That token cost **over 15× less** than your premium model, and your subscription quota never moved.</sub>
 
 ## The problem
 
@@ -67,18 +67,18 @@ The popular 2026 move is to swap your *whole* agent onto a cheap model (DeepClau
 
 ## How cheap is "cheap"?
 
-The grunt work is the *easy* part — paying premium rates for it is pure waste. Per **million tokens** (public list prices, mid-2026):
+The grunt work is the *easy* part — paying premium rates for it is pure waste. Per **million tokens** (public list prices, November 2026):
 
 | Model | Input | Output | Best for |
 |---|--:|--:|---|
-| Claude Opus *(API, for reference)* | $5.00 | **$25.00** | the judgment work you keep |
-| DeepSeek V4 Flash | $0.14 | **$0.28** | code / formatting |
-| Kimi K2 | $0.60–0.95 | $2.50–4.00 | long docs (very large context) |
+| Claude Opus 5.5 *(API, for reference)* | $4.00 | **$20.00** | the judgment work you keep |
+| DeepSeek V4 Flash | $0.30 *(off-peak $0.15)* | **$1.20** *(off-peak $0.60)* | code / formatting |
+| Kimi K2.x | $0.60–0.95 | $2.50–4.00 | long docs (very large context) — K2 line is being retired; point the `kimi` alias at a newer Kimi model when it goes |
 | Qwen | $0.05–0.40 | $0.20–1.20 | Chinese copy |
 
-That's an output token costing **~$25 on Opus vs ~$0.28 on DeepSeek — about 90× more for work that doesn't need the smarts.** You're on a *subscription*, so you don't pay that $25 directly — your main thread spends *quota*, not dollars. That's the whole point: every routine task you offload is premium quota you keep for the hard problems. *(Summarizing a 40-page doc on DeepSeek Flash runs ~$0.005 — your quota never even notices.)*
+That's an output token costing **~$20 on Opus vs ~$1.20 on DeepSeek — roughly 17× more at peak (≈33× off-peak) for work that doesn't need the smarts.** You're on a *subscription*, so you don't pay that $20 directly — your main thread spends *quota*, not dollars. That's the whole point: every routine task you offload is premium quota you keep for the hard problems. *(Summarizing a 40-page doc on DeepSeek Flash runs about a cent — your quota never even notices.)*
 
-<sub>Prices are public list rates, mid-2026, and vary by tier/caching — check each provider. The stable takeaway is the order-of-magnitude gap, not an exact dollar saving.</sub>
+<sub>Prices are public list rates as of November 2026 and vary by tier, time of day and caching — check each provider. The stable takeaway is the order-of-magnitude gap, not an exact dollar saving.</sub>
 
 ## Billing isolation (the whole point)
 
@@ -129,7 +129,7 @@ You still want the proxy from step 1 below, and the [reminder hook](#make-your-a
 model_list:
   - model_name: deepseek
     litellm_params:
-      model: deepseek/deepseek-chat        # swap for any provider/model LiteLLM supports
+      model: deepseek/deepseek-v4-flash   # swap for any provider/model LiteLLM supports
       api_key: os.environ/DEEPSEEK_API_KEY
 ```
 
@@ -233,9 +233,9 @@ Every delegated call appends one line of **metadata only — never the task cont
 Cheaplane savings — all time
   delegated calls : 184
   tokens offloaded: ~412,300 in / ~365,800 out
-  premium cost avoided (Opus list): ~$11.21
-  actually spent (DeepSeek-class) : ~$0.16  (≈70× cheaper, in+out blended)
-  last 7 days     : 31 calls, ~$2.04 avoided
+  premium cost avoided (Opus list): ~$8.97
+  actually spent (DeepSeek-class) : ~$0.56  (≈16× cheaper, in+out blended)
+  last 7 days     : 31 calls, ~$1.63 avoided
 ```
 
 Numbers are estimates at public list prices — the real win is the premium **quota** that never left your subscription. The ledger records token counts and model names only; delete the file any time, or set `DELEGATE_NO_LOG=1` to turn logging off entirely.
