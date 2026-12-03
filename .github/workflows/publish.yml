@@ -8,7 +8,7 @@ name: Publish to PyPI
 # One-time setup on PyPI (https://pypi.org/manage/account/publishing/):
 #   PyPI project name : cheaplane
 #   Owner             : millennialdreamer
-#   Repository name   : cheaplane
+#   Repository name   : millen-cheaplane
 #   Workflow name     : publish.yml
 #   Environment       : (leave blank)
 #
