@@ -15,11 +15,11 @@
 
 <!-- mcp-name: io.github.millennialdreamer/cheaplane -->
 
-Cheaplane is a tiny single-file MCP server (~250 lines, stdlib + `mcp` only) that gives your main agent — e.g. **Claude Code on a Max subscription** — one extra tool: **`delegate`**. Your agent keeps doing the thinking (planning, architecture, final review) and hands *replaceable grunt work* — boilerplate code, formatting, translation, summarizing long docs — to cheap models behind a local [LiteLLM](https://github.com/BerriAI/litellm) proxy (DeepSeek, Kimi, Qwen, …). Think of it as **a cheap intern for your premium agent** — it churns out the boring parts while you keep thinking.
+Cheaplane is a tiny single-file MCP server (~370 lines, stdlib + `mcp` only) that gives your main agent — e.g. **Claude Code on a Max subscription** — one extra tool: **`delegate`**. Your agent keeps doing the thinking (planning, architecture, final review) and hands *replaceable grunt work* — boilerplate code, formatting, translation, summarizing long docs — to cheap models behind a local [LiteLLM](https://github.com/BerriAI/litellm) proxy (DeepSeek, Kimi, Qwen, …). Think of it as **a cheap intern for your premium agent** — it churns out the boring parts while you keep thinking.
 
 The trick that makes it *safe*: **the delegated calls and your subscription live in physically separate processes and never share credentials.** ([why that matters ⬇️](#billing-isolation-the-whole-point))
 
-The trick that makes it *effortless*: **auto-routing.** `delegate(task)` picks the right cheap model from the task itself — code → DeepSeek, long docs → Kimi, Chinese → Qwen. ([how ⬇️](#using-delegate))
+The trick that makes it *effortless*: **auto-routing.** `delegate(task)` picks the right cheap model from the task itself — in the example setup, code → DeepSeek, long docs → Kimi, Chinese → Qwen. The rules and the models are yours to change, no code edits. ([how ⬇️](#make-it-yours))
 
 The trick that makes it *stick*: **a per-turn reminder hook so your agent doesn't forget the tool exists** — [the part most "delegate" tools skip](#make-your-agent-actually-use-it). And a **savings ledger** shows you [what it kept off your quota](#see-what-you-saved).
 
@@ -193,7 +193,9 @@ delegate("…Chinese text in the task auto-routes here…")        #  auto → q
 delegate("translate these UI strings to Japanese", "flash")     #  explicit alias still wins
 ```
 
-| alias | good for |
+The aliases below are the **example setup** the server ships with — a lineup that works well, not a requirement. Bring your own models and rules in [Make it yours](#make-it-yours).
+
+| alias *(example setup)* | good for |
 |---|---|
 | `auto` | **default** — picks one of the below from the task itself |
 | `deepseek` | code / balanced |
@@ -202,7 +204,49 @@ delegate("translate these UI strings to Japanese", "flash")     #  explicit alia
 | `kimi` | long documents (very large context) |
 | `qwen` | Chinese copywriting |
 
-Aliases map to your LiteLLM `model_name`s. Point them at your proxy **without editing code** — set the `DELEGATE_MODEL_MAP` env var (a JSON object), or drop a `~/.claude/delegate-model-map.json` (hot-reloaded — no restart needed); editing `MODEL_ALIASES` in `server.py` also works.
+Aliases map to your LiteLLM `model_name`s. Ask your agent for `list_models` to see the aliases and routing rules actually in effect.
+
+## Make it yours
+
+The idea is general — keep judgment on your premium model, send the churn somewhere cheaper. The model lineup above is just one example. Three knobs, none of which need a code edit:
+
+**1. Endpoint** — any OpenAI-compatible server: LiteLLM, OpenRouter, Ollama, vLLM, a hosted provider.
+
+```bash
+export DELEGATE_BASE_URL=http://localhost:11434   # e.g. Ollama
+export DELEGATE_API_KEY=...                         # if your endpoint wants one
+```
+
+**2. Aliases** — short names for the model names your endpoint serves. Set `DELEGATE_MODEL_MAP` (JSON), or put the same JSON in `~/.claude/delegate-model-map.json` (re-read on every call, so no restart):
+
+```json
+{"fast": "qwen3:8b", "smart": "deepseek-v4-flash", "long": "kimi-k2"}
+```
+
+**3. Routes** — what `model="auto"` picks. Put JSON in `~/.cheaplane/routes.json` (re-read on every call), or in `DELEGATE_ROUTES` (inline JSON, or a path to a JSON file):
+
+```json
+{
+  "rules": [
+    {"alias": "smart", "contains": ["```", "refactor", "stack trace", "sql"]},
+    {"alias": "long",  "longer_than": 20000},
+    {"alias": "fast",  "shorter_than": 800, "contains": ["translate", "format", "rename"]}
+  ],
+  "default": "fast",
+  "notes": {"fast": "chores", "smart": "code", "long": "big documents"}
+}
+```
+
+Rules are checked in order; the first one whose conditions **all** hold wins, otherwise `default`. Conditions:
+
+| condition | matches when |
+|---|---|
+| `contains` | the task contains any of these substrings (case-insensitive) |
+| `longer_than` / `shorter_than` | the task is longer / shorter than N characters |
+| `cjk_count_over` | the task has more than N Han characters |
+| `cjk_share_over` | Han characters are more than this share (0-1) of the task |
+
+A rule with no conditions always matches. Leave out `rules` to keep the built-in ones and only change `default`; `notes` is optional and shows up in `list_models`. If the file is malformed, Cheaplane keeps the built-in rules and `list_models` tells you what was wrong.
 
 <details>
 <summary><b>What to delegate vs keep (rule of thumb)</b></summary>
@@ -272,6 +316,7 @@ Start a fresh session, and your agent self-checks every turn: *"is this replacea
 | `DELEGATE_API_KEY` | `sk-litellm` | key for that endpoint |
 | `DELEGATE_TIMEOUT` | `120` | per-call timeout (seconds) |
 | `DELEGATE_MODEL_MAP` | *(none)* | JSON remapping aliases, e.g. `{"deepseek":"deepseek-v4-flash"}` — overrides defaults, no code edit |
+| `DELEGATE_ROUTES` | `~/.cheaplane/routes.json` if present | routing rules for `auto`, as inline JSON or a path to a JSON file — see [Make it yours](#make-it-yours) |
 | `DELEGATE_LOG` | `~/.cheaplane/usage.jsonl` | where the savings ledger lives |
 | `DELEGATE_NO_LOG` | *(unset)* | set to `1` to disable the ledger entirely |
 
@@ -284,7 +329,7 @@ No. The `delegate` tool runs in its own process and only ever makes a plain HTTP
 One JSON line per call: timestamp, alias, model name, and token/character counts. **Never the task text, never the model's output.** Delete `~/.cheaplane/usage.jsonl` any time, or set `DELEGATE_NO_LOG=1`.
 
 **How does `auto` decide which model to use?**
-A small deterministic heuristic in `server.py` (`_pick_model`, ~20 lines you can read and tweak): code signals → `deepseek`, very long input → `kimi`, Chinese-heavy → `qwen`, multi-step language → `mimo`, short mechanical chores → `flash`. An explicit alias always overrides it.
+An ordered list of deterministic rules (signal → alias); the first match wins. The built-in example: code signals → `deepseek`, very long input → `kimi`, Chinese-heavy → `qwen`, multi-step language → `mimo`, short mechanical chores → `flash`. Replace it with your own rules in `~/.cheaplane/routes.json` or `DELEGATE_ROUTES` ([Make it yours](#make-it-yours)); `list_models` shows what's active. An explicit alias always overrides it.
 
 **How is this different from just using one API key for everything?**
 With a single API key you stop using your subscription entirely and pay per token for *all* work — including the hard parts. Cheaplane keeps your subscription as the premium main thread and sends only the cheap, replaceable churn elsewhere.
@@ -293,16 +338,16 @@ With a single API key you stop using your subscription entirely and pay per toke
 Yes — any MCP-compatible client (Cursor, Cline, Windsurf, …). The main agent just needs to support MCP tools; see Manual setup for the generic JSON config.
 
 **Do I have to use DeepSeek / Kimi / Qwen?**
-No. Anything reachable through an OpenAI-compatible endpoint works; the aliases are just convenience labels you can remap with `DELEGATE_MODEL_MAP`.
+No — that lineup is only the example setup. Anything reachable through an OpenAI-compatible endpoint works: name your own aliases with `DELEGATE_MODEL_MAP` and your own routing rules with `DELEGATE_ROUTES` ([Make it yours](#make-it-yours)).
 
 **Why a proxy instead of calling providers directly?**
 One endpoint, one key, usage logging, and easy model swaps — and it keeps provider keys out of the MCP server entirely.
 
 ## Roadmap & ideas (help wanted)
 
-Cheaplane's core stays deliberately tiny — but the surface it opens up is big. Shipped so far: ✅ auto-routing (v0.2), ✅ savings ledger (v0.2). Still worth building — proposals and PRs welcome, and most are small enough to be good first issues:
+Cheaplane's core stays deliberately tiny — but the surface it opens up is big. Shipped so far: ✅ auto-routing (v0.2), ✅ savings ledger (v0.2), ✅ user-defined routing rules (v0.3). Still worth building — proposals and PRs welcome, and most are small enough to be good first issues:
 
-- **Smarter routing** — the current router is a readable heuristic; better signals (or a learned router) are an open playground.
+- **Smarter routing** — rules are plain substring / length / script checks today; richer signals (or a learned router) are an open playground.
 - **Richer savings dashboard** — the ledger is plain JSONL; a `cheaplane stats` HTML view would be lovely.
 - **Result cache** — skip re-delegating identical tasks.
 - **Auto-review** — lint/test code that comes back before you trust it.
@@ -313,7 +358,7 @@ Cheaplane's core stays deliberately tiny — but the surface it opens up is big.
 
 ## Contributing
 
-Issues and PRs welcome — it's ~250 lines of single-file Python with no heavy deps, easy to hack on. Add a useful model alias, a routing signal, or a client recipe and send it over.
+Issues and PRs welcome — it's ~370 lines of single-file Python with no heavy deps, easy to hack on. Add a useful model alias, a routing signal, or a client recipe and send it over.
 
 ## License
 

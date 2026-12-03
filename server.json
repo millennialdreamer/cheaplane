@@ -3,7 +3,7 @@
   "name": "io.github.millennialdreamer/cheaplane",
   "title": "Cheaplane",
   "description": "Offload grunt work from your premium agent to cheap models — auto-routing and billing isolation.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "websiteUrl": "https://github.com/millennialdreamer/millen-cheaplane",
   "repository": {
     "url": "https://github.com/millennialdreamer/millen-cheaplane",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "cheaplane",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -39,6 +39,10 @@
         {
           "name": "DELEGATE_MODEL_MAP",
           "description": "JSON remapping the built-in aliases to your proxy's model names, e.g. {\"deepseek\": \"deepseek-v4\"}."
+        },
+        {
+          "name": "DELEGATE_ROUTES",
+          "description": "Routing rules for model=auto (signal -> alias), as inline JSON or a path to a JSON file. Default: ~/.cheaplane/routes.json if present, else the built-in example."
         },
         {
           "name": "DELEGATE_NO_LOG",

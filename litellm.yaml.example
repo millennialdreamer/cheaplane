@@ -1,12 +1,15 @@
-# Cheaplane — minimal LiteLLM proxy config.
+# Cheaplane — minimal LiteLLM proxy config (an EXAMPLE setup; use any models you like).
 #   1) copy to litellm.yaml   2) export DEEPSEEK_API_KEY=...   3) litellm --config litellm.yaml
-# Serves http://localhost:4000. The model_name "deepseek" matches Cheaplane's default
-# alias, so delegate("...", "deepseek") works out of the box.
+# Serves http://localhost:4000. The model_name "deepseek" matches the alias of the same
+# name in Cheaplane's built-in example lineup, so delegate("...", "deepseek") works out of the box.
 model_list:
   - model_name: deepseek
     litellm_params:
       model: deepseek/deepseek-v4-flash   # DeepSeek retired deepseek-chat on 2026-07-24; or any provider/model LiteLLM supports
       api_key: os.environ/DEEPSEEK_API_KEY
 
-# Add more cheap models the same way, then point Cheaplane's aliases at them via the
-# DELEGATE_MODEL_MAP env var. Provider list: https://docs.litellm.ai/docs/providers
+# Add more cheap models the same way. The deepseek/kimi/qwen/mimo/flash names are only
+# the example lineup: name your models whatever you like, map aliases to them with
+# DELEGATE_MODEL_MAP, and define what model="auto" picks with DELEGATE_ROUTES or
+# ~/.cheaplane/routes.json (see "Make it yours" in the README).
+# Provider list: https://docs.litellm.ai/docs/providers

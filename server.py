@@ -12,10 +12,12 @@ without losing main-thread quality.
    credentials with the main agent's subscription auth — the two are physically
    isolated and can't cross.
 
-⭐ Auto-routing (v0.2): with model="auto" (the default) Cheaplane picks the right
-   cheap model from the task itself — code → deepseek, very long input → kimi,
-   Chinese → qwen, multi-step → mimo, quick chores → flash. An explicit alias
-   always wins.
+⭐ Auto-routing (v0.2, configurable since v0.3): with model="auto" (the default)
+   Cheaplane picks a cheap model from the task itself by walking an ordered list
+   of rules (signal → alias). The built-in rules are only an example lineup —
+   code → deepseek, very long input → kimi, Chinese → qwen, multi-step → mimo,
+   quick chores → flash. Define your own with DELEGATE_ROUTES or
+   ~/.cheaplane/routes.json, no code edit. An explicit alias always wins.
 
 ⭐ Savings ledger (v0.2): each delegated call appends one line of METADATA ONLY
    (never the task content) to ~/.cheaplane/usage.jsonl, so the `savings` tool
@@ -80,30 +82,130 @@ def _get_aliases() -> dict:
         return MODEL_ALIASES
 
 
-def _pick_model(task: str) -> str:
-    """Heuristic router for model='auto' — cheap, deterministic, explainable.
+# Routing rules for model="auto": an ordered list, first match wins, else the
+# default alias. Each rule names an alias plus conditions; ALL conditions given in
+# a rule must hold (a rule with none always matches):
+#   contains        : list of substrings, case-insensitive — at least one present
+#   longer_than     : task length in characters is more than this
+#   shorter_than    : task length in characters is less than this
+#   cjk_count_over  : more than this many CJK ideographs (Han characters)
+#   cjk_share_over  : CJK ideographs make up more than this share (0-1) of the task
+# These built-in rules are an EXAMPLE lineup. Replace them without touching code:
+# DELEGATE_ROUTES (inline JSON, or a path to a JSON file), else
+# ~/.cheaplane/routes.json if it exists. Read on every call, so edits apply live.
+# Order matters here: code beats length (code models handle long code), length
+# beats language (long Chinese docs still want the long-context model).
+DEFAULT_ROUTES = {
+    "rules": [
+        {"alias": "deepseek", "contains": ["```", "def ", "class ", "function", "refactor", "regex",
+                                           "stack trace", "compile", "typescript", "interface", "sql",
+                                           "json", "yaml", "unit test", "bug", "lint", "docstring"]},
+        {"alias": "kimi", "longer_than": 12000},
+        {"alias": "qwen", "cjk_count_over": 20, "cjk_share_over": 0.15},
+        {"alias": "mimo", "contains": ["step by step", "multi-step", "pipeline", "workflow",
+                                       "orchestrate", "subtasks", "break this down"]},
+        {"alias": "flash", "shorter_than": 600, "contains": ["translate", "format", "reword", "rewrite",
+                                                             "fix typo", "rename", "bullet", "summarize"]},
+    ],
+    "default": "deepseek",
+    "notes": {
+        "deepseek": "code / balanced",
+        "mimo":     "reasoning / multi-step agent chains",
+        "flash":    "fast / formatting / translation",
+        "kimi":     "long documents, very large context",
+        "qwen":     "Chinese copywriting",
+    },
+}
 
-    Order matters: code beats length (code models handle long code), length beats
-    language (long Chinese docs still want the long-context model), and the final
-    fallback is the balanced code model.
-    """
-    t = task.lower()
-    if any(s in t for s in ("```", "def ", "class ", "function", "refactor", "regex",
-                            "stack trace", "compile", "typescript", "interface", "sql",
-                            "json", "yaml", "unit test", "bug", "lint", "docstring")):
-        return "deepseek"
-    if len(task) > 12000:
-        return "kimi"
-    han = sum(1 for c in task if "\u4e00" <= c <= "\u9fff")
-    if han > max(20, len(task) * 0.15):
-        return "qwen"
-    if any(s in t for s in ("step by step", "multi-step", "pipeline", "workflow",
-                            "orchestrate", "subtasks", "break this down")):
-        return "mimo"
-    if len(task) < 600 and any(s in t for s in ("translate", "format", "reword", "rewrite",
-                                                "fix typo", "rename", "bullet", "summarize")):
-        return "flash"
-    return "deepseek"
+_ROUTES_FILE = os.path.expanduser("~/.cheaplane/routes.json")
+_RULE_KEYS = {"alias", "contains", "longer_than", "shorter_than", "cjk_count_over", "cjk_share_over"}
+
+
+def _check_routes(cfg) -> dict:
+    """Validate a routes config; raise ValueError on anything malformed (typos included)."""
+    if not isinstance(cfg, dict):
+        raise ValueError("routes config must be a JSON object")
+    unknown = set(cfg) - {"rules", "default", "notes"}
+    if unknown:
+        raise ValueError(f"unknown top-level keys {sorted(unknown)}")
+    rules = cfg.get("rules", DEFAULT_ROUTES["rules"])
+    if not isinstance(rules, list):
+        raise ValueError('"rules" must be a list')
+    for i, r in enumerate(rules):
+        if not isinstance(r, dict) or not isinstance(r.get("alias"), str) or not r["alias"]:
+            raise ValueError(f"rule {i} needs an \"alias\" string")
+        bad = set(r) - _RULE_KEYS
+        if bad:
+            raise ValueError(f"rule {i} has unknown keys {sorted(bad)}")
+        c = r.get("contains")
+        if c is not None and not (isinstance(c, list) and all(isinstance(x, str) for x in c)):
+            raise ValueError(f'rule {i}: "contains" must be a list of strings')
+        for k in ("longer_than", "shorter_than", "cjk_count_over", "cjk_share_over"):
+            if k in r and (isinstance(r[k], bool) or not isinstance(r[k], (int, float))):
+                raise ValueError(f'rule {i}: "{k}" must be a number')
+    default = cfg.get("default", DEFAULT_ROUTES["default"])
+    if not isinstance(default, str) or not default:
+        raise ValueError('"default" must be a non-empty string')
+    notes = cfg.get("notes", {})
+    if not isinstance(notes, dict):
+        raise ValueError('"notes" must be an object')
+    return {"rules": rules, "default": default, "notes": notes}
+
+
+def _get_routes() -> tuple:
+    """Return (routes, source, error). Falls back to the built-in rules on any problem."""
+    raw = os.environ.get("DELEGATE_ROUTES", "").strip()
+    try:
+        if raw.startswith("{"):
+            source, text = "DELEGATE_ROUTES (inline JSON)", raw
+        else:
+            path = os.path.expanduser(raw) if raw else _ROUTES_FILE
+            if not raw and not os.path.isfile(path):
+                return DEFAULT_ROUTES, "built-in example", None
+            source = path if raw else "~/.cheaplane/routes.json"
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        return _check_routes(json.loads(text)), source, None
+    except (OSError, ValueError) as e:
+        return DEFAULT_ROUTES, "built-in example", f"ignored your routes config: {e}"
+
+
+def _rule_matches(rule: dict, task: str, low: str, cjk: int) -> bool:
+    if "contains" in rule and not any(s.lower() in low for s in rule["contains"]):
+        return False
+    if "longer_than" in rule and not len(task) > rule["longer_than"]:
+        return False
+    if "shorter_than" in rule and not len(task) < rule["shorter_than"]:
+        return False
+    if "cjk_count_over" in rule and not cjk > rule["cjk_count_over"]:
+        return False
+    if "cjk_share_over" in rule and not cjk > len(task) * rule["cjk_share_over"]:
+        return False
+    return True
+
+
+def _pick_model(task: str, routes: dict = None) -> str:
+    """Router for model='auto' — cheap, deterministic, explainable: first matching rule wins."""
+    routes = routes or _get_routes()[0]
+    low = task.lower()
+    cjk = sum(1 for c in task if "\u4e00" <= c <= "\u9fff")
+    for rule in routes["rules"]:
+        if _rule_matches(rule, task, low, cjk):
+            return rule["alias"]
+    return routes["default"]
+
+
+def _describe_rule(rule: dict) -> str:
+    parts = []
+    if "contains" in rule:
+        shown = ", ".join(repr(x) for x in rule["contains"][:4])
+        more = f" +{len(rule['contains']) - 4} more" if len(rule["contains"]) > 4 else ""
+        parts.append(f"contains any of [{shown}{more}]")
+    for k, label in (("longer_than", "longer than {} chars"), ("shorter_than", "shorter than {} chars"),
+                     ("cjk_count_over", "more than {} CJK chars"), ("cjk_share_over", "CJK share over {}")):
+        if k in rule:
+            parts.append(label.format(rule[k]))
+    return f"{' and '.join(parts) or 'always'} -> {rule['alias']}"
 
 
 def _log(alias: str, real_model: str, usage: dict, task_chars: int, out_chars: int) -> None:
@@ -140,9 +242,10 @@ def delegate(task: str, model: str = "auto", max_tokens: int = 4000) -> str:
 
     Args:
         task: Complete, self-contained instruction for the cheap model.
-        model: "auto" (default) routes by task — code→deepseek, long docs→kimi,
-               Chinese→qwen, multi-step→mimo, quick chores→flash. Or force an
-               alias (deepseek/mimo/flash/kimi/qwen) or a raw proxy model_name.
+        model: "auto" (default) routes by task using the active rules — call
+               list_models() to see them (the built-in example: code→deepseek,
+               long docs→kimi, Chinese→qwen, multi-step→mimo, chores→flash).
+               Or force an alias, or a raw proxy model_name.
         max_tokens: Output cap. Default 4000 (kept large so reasoning models that
                spend budget on hidden thinking still return non-empty text).
 
@@ -235,16 +338,29 @@ def savings() -> str:
 
 @mcp.tool()
 def list_models() -> str:
-    """List the model aliases available to delegate(), with their best use."""
-    notes = {
-        "auto":     "DEFAULT — routes by task (code→deepseek, long→kimi, zh→qwen, multi-step→mimo, chores→flash)",
-        "deepseek": "code / balanced",
-        "mimo":     "reasoning / multi-step agent chains",
-        "flash":    "fast / formatting / translation",
-        "kimi":     "long documents, very large context",
-        "qwen":     "Chinese copywriting",
+    """List the aliases delegate() can use and the active auto-routing rules."""
+    routes, source, error = _get_routes()
+    aliases = {k: v for k, v in _get_aliases().items() if not k.startswith("_")}
+    notes = {**DEFAULT_ROUTES["notes"], **routes.get("notes", {})}
+    names = list(aliases)
+    for a in [r["alias"] for r in routes["rules"]] + [routes["default"]]:
+        if a not in names:
+            names.append(a)  # routed to but not in the alias map: sent to the proxy as-is
+    out = {
+        "auto": {
+            "what": "DEFAULT — first matching rule wins, else the default alias",
+            "routes_from": source,
+            "rules": [_describe_rule(r) for r in routes["rules"]],
+            "default": routes["default"],
+        },
+        "aliases": {
+            n: {"model": aliases.get(n, n), **({"use": notes[n]} if n in notes else {})}
+            for n in names
+        },
     }
-    return json.dumps(notes, ensure_ascii=False, indent=2)
+    if error:
+        out["auto"]["warning"] = error
+    return json.dumps(out, ensure_ascii=False, indent=2)
 
 
 def main() -> None:
