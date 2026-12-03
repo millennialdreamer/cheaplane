@@ -27,9 +27,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/millennialdreamer/cheaplane"
-Repository = "https://github.com/millennialdreamer/cheaplane"
-Issues = "https://github.com/millennialdreamer/cheaplane/issues"
+Homepage = "https://github.com/millennialdreamer/millen-cheaplane"
+Repository = "https://github.com/millennialdreamer/millen-cheaplane"
+Issues = "https://github.com/millennialdreamer/millen-cheaplane/issues"
 
 [project.scripts]
 cheaplane = "cheaplane:main"

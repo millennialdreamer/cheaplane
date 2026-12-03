@@ -2,7 +2,7 @@
   <img src="assets/hero-banner.png" alt="Cheaplane — keep your premium model on the main thread, offload the grunt work to cheap models with billing that can't cross" width="880">
 </p>
 
-# Cheaplane 🛣️
+# millen-cheaplane 🛣️
 
 > **Keep your premium subscription on the main thread. Offload the grunt work to cheap models — Cheaplane even picks the right one for you. Stop burning premium tokens on boilerplate.**
 
@@ -98,7 +98,7 @@ The Cheaplane process **never imports your subscription provider's SDK, never re
 **Fastest path** — Claude Code, one script:
 
 ```bash
-git clone https://github.com/millennialdreamer/cheaplane && cd cheaplane
+git clone https://github.com/millennialdreamer/millen-cheaplane && cd millen-cheaplane
 cp litellm.yaml.example litellm.yaml          # then: export DEEPSEEK_API_KEY=sk-...
 litellm --config litellm.yaml &               # start the cheap-model proxy on :4000
 bash setup.sh                                 # deps + register MCP + reminder hook + verify
@@ -146,7 +146,7 @@ That `model_name: deepseek` lines up with Cheaplane's default alias, so it works
 pip install cheaplane        # installs a `cheaplane` command; that's the whole install
 ```
 ```bash
-git clone https://github.com/millennialdreamer/cheaplane && cd cheaplane
+git clone https://github.com/millennialdreamer/millen-cheaplane && cd millen-cheaplane
 uv sync     # or:  python -m venv .venv && .venv/bin/pip install mcp
 ```
 

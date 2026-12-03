@@ -4,9 +4,9 @@
   "title": "Cheaplane",
   "description": "Offload grunt work from your premium agent to cheap models — auto-routing and billing isolation.",
   "version": "0.2.2",
-  "websiteUrl": "https://github.com/millennialdreamer/cheaplane",
+  "websiteUrl": "https://github.com/millennialdreamer/millen-cheaplane",
   "repository": {
-    "url": "https://github.com/millennialdreamer/cheaplane",
+    "url": "https://github.com/millennialdreamer/millen-cheaplane",
     "source": "github"
   },
   "packages": [

@@ -59,8 +59,8 @@ for f in files:
     ks = [k for k in KEY.findall(t) if k != "sk-litellm"]
     if ks:                 p.append("real-key %s" % ks[:2])
     if home and home in t: p.append("home-path")
-    m = MAIL.search(t)
-    if m:                  p.append("email %s" % m.group(0))
+    mails = [x for x in MAIL.findall(t) if not x.endswith("@users.noreply.github.com")]   # GitHub's noreply address is meant to be public
+    if mails:              p.append("email %s" % mails[0])
     if me and re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(me), t): p.append("os-user")
     if ALIAS.search(t):    p.append("internal-alias")
     if SLANG in t:         p.append("internal-slang")
