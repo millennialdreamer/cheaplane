@@ -26,6 +26,7 @@ without losing main-thread quality.
 Dependencies: just the mcp SDK (1.x or 2.x); everything else is the Python stdlib.
 """
 import os
+import sys
 import json
 import time
 import urllib.request
@@ -62,12 +63,26 @@ MODEL_ALIASES = {
     "qwen":     "qwen",       # Chinese copywriting
 }
 
+def _warn(msg: str) -> None:
+    # stderr only: stdout carries the MCP protocol stream.
+    print(f"[cheaplane] {msg}", file=sys.stderr)
+
+
+def _lower_keys(m: dict) -> dict:
+    """Aliases are case-insensitive: store every key lowercased."""
+    return {str(k).lower(): v for k, v in m.items()}
+
+
 _env_map = os.environ.get("DELEGATE_MODEL_MAP")
 if _env_map:
     try:
-        MODEL_ALIASES.update(json.loads(_env_map))
+        _parsed = json.loads(_env_map)
     except (ValueError, TypeError):
-        pass  # malformed JSON -> keep the defaults above
+        _parsed = None  # malformed JSON -> keep the defaults above
+    if isinstance(_parsed, dict):
+        MODEL_ALIASES.update(_lower_keys(_parsed))
+    else:
+        _warn("DELEGATE_MODEL_MAP is not a JSON object; ignored")
 
 # Hot-reload config file: re-read on every call so edits apply to all running
 # sessions without a restart. Takes priority over env var + defaults.
@@ -77,9 +92,13 @@ def _get_aliases() -> dict:
     """Return the alias map, preferring the hot-reload file over startup-time defaults."""
     try:
         with open(_MAP_FILE) as f:
-            return {**MODEL_ALIASES, **json.load(f)}
+            data = json.load(f)
     except (OSError, ValueError):
         return MODEL_ALIASES
+    if not isinstance(data, dict):
+        _warn(f"{_MAP_FILE} is not a JSON object; ignored")
+        return MODEL_ALIASES
+    return {**MODEL_ALIASES, **_lower_keys(data)}
 
 
 # Routing rules for model="auto": an ordered list, first match wins, else the
@@ -259,7 +278,7 @@ def delegate(task: str, model: str = "auto", max_tokens: int = 4000) -> str:
         return "[delegate-error] empty task — pass the full, self-contained instruction."
     aliases = _get_aliases()
     alias = _pick_model(task) if model.lower() == "auto" else model
-    real_model = aliases.get(alias.lower(), alias)
+    real_model = aliases.get(alias.lower(), alias)  # alias keys are stored lowercased
     body = json.dumps({
         "model": real_model,
         "messages": [{"role": "user", "content": task}],
@@ -310,6 +329,8 @@ def savings() -> str:
             r = json.loads(ln)
         except ValueError:
             continue  # skip a corrupt line rather than fail the report
+        if not isinstance(r, dict):
+            continue  # valid JSON but not a ledger record (e.g. a bare number)
         it, ot = r.get("in_tok"), r.get("out_tok")
         i = it if isinstance(it, int) else max(1, r.get("task_chars", 0) // 4)   # ~4 chars/token fallback
         o = ot if isinstance(ot, int) else max(1, r.get("out_chars", 0) // 4)
@@ -344,6 +365,7 @@ def list_models() -> str:
     notes = {**DEFAULT_ROUTES["notes"], **routes.get("notes", {})}
     names = list(aliases)
     for a in [r["alias"] for r in routes["rules"]] + [routes["default"]]:
+        a = a.lower()
         if a not in names:
             names.append(a)  # routed to but not in the alias map: sent to the proxy as-is
     out = {

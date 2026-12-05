@@ -117,6 +117,27 @@ claude mcp add delegate cheaplane
 
 You still want the proxy from step 1 below, and the [reminder hook](#make-your-agent-actually-use-it) is worth it — that part needs the repo.
 
+> **PyPI lags behind `main`.** `pip install cheaplane` currently installs the older 0.2.x release from PyPI; the features listed under 0.3.0 in the [changelog](CHANGELOG.md) (user-defined routing among them) arrive there with the next publish. To get the latest now, install from GitHub:
+>
+> ```bash
+> pip install git+https://github.com/millennialdreamer/millen-cheaplane
+> claude mcp add delegate cheaplane
+> ```
+
+**Install the skill in Claude Code.** The MCP server gives your agent the tools; the skill ([`SKILL.md`](SKILL.md)) teaches it *when* to use them. Install it with the Skills CLI (works for Claude Code, Codex, Cursor, Gemini CLI and other agents it supports):
+
+```bash
+npx skills add millennialdreamer/millen-cheaplane
+```
+
+Or by hand: clone the repository into the folder your agent loads skills from (`~/.claude/skills/` for Claude Code):
+
+```bash
+git clone https://github.com/millennialdreamer/millen-cheaplane ~/.claude/skills/millen-cheaplane
+```
+
+Start a new Claude Code session afterwards; the skill shows up as `millen-cheaplane`. The skill alone does not install the MCP server: do one of the installs above as well.
+
 <details>
 <summary><b>Manual setup / what <code>setup.sh</code> does under the hood</b></summary>
 
